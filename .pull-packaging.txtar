@@ -1,0 +1,17 @@
+-- config.json --
+{
+  "license": "MIT",
+  "targets": {
+    "cask": {},
+    "arch": {},
+    "nix": {},
+    "scoop": {},
+    "winget": {},
+    "chocolatey": {},
+    "ebuild-binary": {
+      "category": "app-text"
+    }
+  }
+}
+-- adoption-blockers.txt --
+GoReleaser-based ARMv7 selection and optional man/doc policy. Existing windows archives are tar.gz; change to zip and verify future Windows builds. Integrate draft attachment into ci.yaml and remove direct tap push only with the receiver handover.
