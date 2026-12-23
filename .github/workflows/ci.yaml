@@ -204,22 +204,10 @@ jobs:
         with:
           mode: install
       - name: Verify Exact Origin/Main
-        env:
-          GITHUB_REF_NAME: ${{ github.ref }}
-          GITHUB_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF_NAME" != "refs/heads/main" && "$GITHUB_REF_NAME" != "refs/heads/master" ]]; then
-            echo "Error: Manual release preparation must run on refs/heads/main or refs/heads/master, got $GITHUB_REF_NAME"
-            sh -c "exit 1"
-          fi
-          REF_BASE=$(echo $GITHUB_REF_NAME | sed 's|^refs/heads/||')
-          git fetch origin $REF_BASE
-          MAIN_SHA=$(git rev-parse origin/$REF_BASE)
-          if [[ "$MAIN_SHA" != "$GITHUB_SHA" ]]; then
-            echo "Error: Requested release against $GITHUB_SHA but origin/$REF_BASE is at $MAIN_SHA"
-            sh -c "exit 1"
-          fi
+          source .github/scripts/release_policy.sh
+          verify_release_branch "$GITHUB_REF" "$GITHUB_SHA"
       - name: Calculate or explicitly set version
         env:
           RELEASE_MODE: ${{ inputs.mode }}
@@ -251,9 +239,6 @@ jobs:
           echo "Calculated TAG=$TAG"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
       - name: Tag and push (Idempotent)
-        env:
-          GITHUB_SHA: ${{ github.sha }}
-          GITHUB_REF_NAME: ${{ github.ref }}
         run: |
           set -euo pipefail
           # Check remote state for idempotency/retry
@@ -272,14 +257,8 @@ jobs:
                 sh -c "exit 1"
              fi
           else
-             # Final race guard: verify origin/main is STILL exactly GITHUB_SHA right before tagging
-             REF_BASE=$(echo $GITHUB_REF_NAME | sed 's|^refs/heads/||')
-             git fetch origin $REF_BASE
-             CURRENT_MAIN_SHA=$(git rev-parse origin/$REF_BASE)
-             if [[ "$CURRENT_MAIN_SHA" != "$GITHUB_SHA" ]]; then
-                echo "Race condition: origin/$REF_BASE advanced to $CURRENT_MAIN_SHA before tagging"
-                sh -c "exit 1"
-             fi
+             source .github/scripts/release_policy.sh
+             verify_release_branch "$GITHUB_REF" "$GITHUB_SHA"
 
              # If local tag exists but wasn't pushed, delete to recreate fresh
              git tag -d "$TAG" 2>/dev/null || true
