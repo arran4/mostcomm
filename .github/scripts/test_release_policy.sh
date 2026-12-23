@@ -109,6 +109,46 @@ test_map_mode "release-patch" "patch" false
 test_map_mode "release-unsupported" "" true
 test_map_mode "build" "" true
 
+# Test the real branch guard with an isolated local Git remote.
+test_release_branch() (
+    set -euo pipefail
+    local fixture initial
+    fixture=$(mktemp -d)
+    trap 'rm -rf "$fixture"' EXIT
+    git init -q --bare "$fixture/origin.git"
+    git init -q -b main "$fixture/work"
+    cd "$fixture/work"
+    git config user.name Test
+    git config user.email test@example.invalid
+    git commit -q --allow-empty -m initial
+    initial=$(git rev-parse HEAD)
+    git remote add origin "$fixture/origin.git"
+    git push -q origin HEAD:refs/heads/main HEAD:refs/heads/master
+
+    verify_release_branch refs/heads/main "$initial"
+    verify_release_branch refs/heads/master "$initial"
+    for ref in main refs/heads/feature refs/tags/v1.2.11; do
+        if verify_release_branch "$ref" "$initial"; then
+            echo "FAIL: accepted non-release branch $ref"
+            exit 1
+        fi
+    done
+
+    git commit -q --allow-empty -m advance
+    if verify_release_branch refs/heads/main "$initial"; then
+        echo "FAIL: accepted incorrect checked-out HEAD"
+        exit 1
+    fi
+    git push -q origin HEAD:refs/heads/main
+    git checkout -q --detach "$initial"
+    if verify_release_branch refs/heads/main "$initial"; then
+        echo "FAIL: accepted stale remote main"
+        exit 1
+    fi
+    verify_release_branch refs/heads/master "$initial"
+)
+test_release_branch
+
 if [ $FAIL -eq 0 ]; then
     echo "All release policy tests passed."
     exit 0

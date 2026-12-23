@@ -29,3 +29,24 @@ map_release_mode() {
         *) return 1 ;;
     esac
 }
+
+verify_release_branch() {
+    local ref=$1 expected=$2 branch head remote
+    case "$ref" in
+        refs/heads/main|refs/heads/master) branch=${ref#refs/heads/} ;;
+        *) echo "Manual release preparation requires refs/heads/main or refs/heads/master, got $ref" >&2; return 1 ;;
+    esac
+
+    head=$(git rev-parse --verify HEAD) || return 1
+    if [[ "$head" != "$expected" ]]; then
+        echo "Checked-out HEAD $head differs from requested release commit $expected" >&2
+        return 1
+    fi
+
+    git fetch origin "$ref" || return 1
+    remote=$(git rev-parse --verify FETCH_HEAD) || return 1
+    if [[ "$remote" != "$expected" ]]; then
+        echo "Requested release against $expected but origin/$branch is at $remote" >&2
+        return 1
+    fi
+}
