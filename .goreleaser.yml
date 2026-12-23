@@ -27,6 +27,11 @@ archives:
   -
     files:
       - mostcomm.1
+      - LICENSE
+      - readme.md
+    format_overrides:
+      - goos: windows
+        formats: [zip]
 dockers:
   - image_templates:
       - "ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/{{ .ProjectName }}:{{ .Version }}-amd64"
@@ -56,10 +61,10 @@ snapshot:
 nfpms:
   -
     vendor: Ubels Software Development
-    homepage: https://github.com/arran4/
+    homepage: https://github.com/arran4/mostcomm
     maintainer: Arran Ubels <arran@ubels.com.au>
-    description: NA
-    license: Private
+    description: Find common lines and sort line sets in text files
+    license: MIT
     formats:
       - apk
       - deb
@@ -72,16 +77,10 @@ nfpms:
     contents:
       - src: mostcomm.1
         dst: /usr/share/man/man1/mostcomm.1
-homebrew_casks:
-  -
-    repository:
-      owner: arran4
-      name: homebrew-tap
-      branch: "{{.ProjectName}}-{{.Version}}"
-      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
-      pull_request:
-        enabled: true
-        draft: false
-    commit_author:
-      name: goreleaserbot
-      email: bot@goreleaser.com
+      - src: LICENSE
+        dst: /usr/share/doc/mostcomm/LICENSE
+      - src: readme.md
+        dst: /usr/share/doc/mostcomm/readme.md
+release:
+  draft: true
+  prerelease: auto

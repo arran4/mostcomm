@@ -9,9 +9,9 @@
     "winget": {},
     "chocolatey": {},
     "ebuild-binary": {
-      "category": "app-text"
+      "category": "app-text",
+      "arm-variant": "armv7",
+      "bindir": "/opt/bin"
     }
   }
 }
--- adoption-blockers.txt --
-GoReleaser-based ARMv7 selection and optional man/doc policy. Existing windows archives are tar.gz; change to zip and verify future Windows builds. Integrate draft attachment into ci.yaml and remove direct tap push only with the receiver handover.

@@ -112,15 +112,69 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: go build -o mostcomm ./cmd/mostcomm
-      - uses: actions/upload-artifact@v7
+      - name: Select latest stable published release
+        id: package-source
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh release view --json tagName --jq .tagName)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Render recipes using the current published release
+        if: github.event_name == 'pull_request'
+        uses: arran4/pull-packager@v0.1.16
+        with:
+          mode: release
+          tag: ${{ steps.package-source.outputs.tag }}
+          targets: cask,arch,nix,ebuild-binary
+          output: candidate
+      - name: Check published package identity and ARM variant
+        if: github.event_name == 'pull_request'
+        env:
+          TAG: ${{ steps.package-source.outputs.tag }}
+        run: |
+          version="${TAG#v}"
+          recipe="mostcomm-bin-$version.ebuild"
+          jq -e --arg tag "$TAG" --arg path "app-text/mostcomm-bin/$recipe" '.repository == "arran4/mostcomm" and .tag == $tag and ([.files[].target] | unique | sort) == ["arch","cask","ebuild","nix"] and any(.files[]; .path == $path)' candidate/pull-packager-index.json
+          grep -Fq "mostcomm_${version}_linux_armv7.tar.gz" "candidate/$recipe"
+          ! grep -Fq "mostcomm_${version}_linux_armv6.tar.gz" "candidate/$recipe"
+      - name: Build release archives without publishing
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: release --snapshot --clean --skip=docker,announce,sign
+      - name: Verify future archive contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          for arch in amd64 armv7 arm64; do
+            archives=(dist/mostcomm_*_linux_${arch}.tar.gz)
+            [[ "${#archives[@]}" -eq 1 && -f "${archives[0]}" ]]
+            entries="$(tar -tzf "${archives[0]}")"
+            for member in mostcomm mostcomm.1 LICENSE readme.md; do
+              grep -Fxq "$member" <<< "$entries"
+            done
+          done
+          for arch in amd64 arm64; do
+            archives=(dist/mostcomm_*_windows_${arch}.zip)
+            [[ "${#archives[@]}" -eq 1 && -f "${archives[0]}" ]]
+            unzip -Z1 "${archives[0]}" | grep -Fxq mostcomm.exe
+          done
+      - name: Upload requested manual build
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'build'
+        uses: actions/upload-artifact@v7
         with:
           name: built-binary
-          path: mostcomm
+          path: dist/mostcomm_*_linux_amd64.tar.gz
           retention-days: 1
+          if-no-files-found: error
 
   release-ready:
     name: Release Quality Gates Passed
@@ -270,13 +324,6 @@ jobs:
         run: |
           source .github/scripts/release_policy.sh
           validate_stable_tag "$RELEASE_TAG" || { echo "Invalid stable semantic version tag format: $RELEASE_TAG"; sh -c "exit 1"; }
-      - name: Determine GoReleaser Args
-        id: args
-        env:
-          GITHUB_REF: ${{ github.ref }}
-        run: |
-          set -euo pipefail
-          echo "args=release --clean" >> "$GITHUB_OUTPUT"
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v4
         with:
@@ -287,8 +334,22 @@ jobs:
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
-          version: latest
-          args: ${{ steps.args.outputs.args }}
+          version: '~> v2'
+          args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+      - name: Attach package definitions to the stable draft
+        uses: arran4/pull-packager@v0.1.16
+        with:
+          mode: release
+          tag: ${{ github.ref_name }}
+          upload: 'true'
+      - name: Verify package index and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "$GITHUB_REF_NAME" --pattern pull-packager-index.json --dir "$RUNNER_TEMP/release-index"
+          jq -e --arg tag "$GITHUB_REF_NAME" '.repository == "arran4/mostcomm" and .tag == $tag and ([.files[].target] | unique | sort) == ["arch","cask","chocolatey","ebuild","nix","scoop","winget"]' "$RUNNER_TEMP/release-index/pull-packager-index.json"
+          gh release edit "$GITHUB_REF_NAME" --draft=false
+
