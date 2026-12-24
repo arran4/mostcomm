@@ -108,7 +108,7 @@ jobs:
   build:
     name: Build Artifacts
     needs: [route, validation]
-    if: ${{ always() && needs.route.outputs.run_build == 'true' && (needs.validation.result == 'success' || needs.validation.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.route.result == 'success' && needs.route.outputs.run_build == 'true' && needs.validation.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -179,15 +179,25 @@ jobs:
   release-ready:
     name: Release Quality Gates Passed
     needs: [route, validation, build]
-    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
+      - name: Reject unsuccessful or unexpectedly skipped prerequisites
+        if: >-
+          ${{ needs.route.result != 'success' ||
+              !(needs.route.outputs.run_code_checks == 'true' && needs.validation.result == 'success' ||
+                needs.route.outputs.run_code_checks == 'false' && needs.validation.result == 'skipped') ||
+              !(needs.route.outputs.run_build == 'true' && needs.build.result == 'success' ||
+                needs.route.outputs.run_build == 'false' && needs.build.result == 'skipped') }}
+        run: |
+          echo "Required release quality gates did not pass." >&2
+          exit 1
       - run: echo "All release quality gates passed."
 
   prepare-release-tag:
     name: Prepare Release Tag
     needs: [route, release-ready]
-    if: ${{ needs.route.outputs.run_release == 'true' }}
+    if: ${{ !cancelled() && needs.route.result == 'success' && needs.release-ready.result == 'success' && needs.route.outputs.run_release == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -285,7 +295,7 @@ jobs:
   publisher:
     name: Release Publisher
     needs: [route, release-ready]
-    if: ${{ needs.route.outputs.run_publisher == 'true' }}
+    if: ${{ !cancelled() && needs.route.result == 'success' && needs.release-ready.result == 'success' && needs.route.outputs.run_publisher == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
